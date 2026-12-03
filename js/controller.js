@@ -1,8 +1,10 @@
-// VacciPass Kids - Application Controller & Business Logic (js/controller.js)
+// VacciPass Kids - Application Controller & Real Database Sync (js/controller.js)
 (function (global) {
   'use strict';
 
   const Store = global.VacciPassStore;
+  const DB = global.VacciPassDB;
+
   let state = Store.loadState();
   let onChangeCallback = null;
 
@@ -26,6 +28,97 @@
     const pad = (n) => String(n).padStart(2, '0');
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
   }
+
+  // =========================================================================
+  // 0. DATABASE CONNECTION & SYNC CONTROLLER
+  // =========================================================================
+  const database = {
+    getConfig() {
+      return DB.getConfig();
+    },
+
+    isConnected() {
+      return DB.isConfigured() && state.dbStatus && state.dbStatus.mode === 'supabase';
+    },
+
+    async connectAndSync(cfgInput) {
+      const cleanCfg = DB.saveConfig(cfgInput || {});
+      if (!cleanCfg.url || !cleanCfg.anonKey) {
+        state.dbStatus = {
+          mode: 'local',
+          lastSyncAt: null,
+          lastError: null
+        };
+        commit();
+        return { ok: true, mode: 'local', message: 'กลับสู่โหมดบันทึกในเครื่อง (LocalStorage)' };
+      }
+
+      try {
+        const res = await DB.pullAllState(state);
+        if (res.ok && res.state) {
+          const prevSession = state.session;
+          state = Object.assign({}, res.state, {
+            session: prevSession,
+            dbStatus: {
+              mode: 'supabase',
+              lastSyncAt: formatNowShort(),
+              lastError: null
+            }
+          });
+          commit();
+          return { ok: true, mode: 'supabase', message: 'เชื่อมต่อ Supabase Database และซิงก์ข้อมูลสำเร็จ' };
+        }
+        throw new Error('ไม่สามารถดึงข้อมูลจากฐานข้อมูลได้');
+      } catch (err) {
+        state.dbStatus = {
+          mode: 'error',
+          lastSyncAt: state.dbStatus ? state.dbStatus.lastSyncAt : null,
+          lastError: err.message
+        };
+        commit();
+        return { ok: false, mode: 'error', message: err.message };
+      }
+    },
+
+    async pullNow() {
+      if (!DB.isConfigured()) {
+        return { ok: false, message: 'ยังไม่ได้ตั้งค่า Supabase URL และ Anon Key' };
+      }
+      try {
+        const res = await DB.pullAllState(state);
+        if (res.ok && res.state) {
+          const prevSession = state.session;
+          state = Object.assign({}, res.state, {
+            session: prevSession,
+            dbStatus: {
+              mode: 'supabase',
+              lastSyncAt: formatNowShort(),
+              lastError: null
+            }
+          });
+          commit();
+          return { ok: true, message: 'อัปเดตข้อมูลล่าสุดจากฐานข้อมูลแล้ว' };
+        }
+        return { ok: false, message: 'ซิงก์ไม่สำเร็จ' };
+      } catch (err) {
+        state.dbStatus.mode = 'error';
+        state.dbStatus.lastError = err.message;
+        commit();
+        return { ok: false, message: err.message };
+      }
+    },
+
+    async disconnectToLocal() {
+      DB.clearConfig();
+      state.dbStatus = {
+        mode: 'local',
+        lastSyncAt: null,
+        lastError: null
+      };
+      commit();
+      return { ok: true, message: 'ยกเลิกการเชื่อมต่อ Database และใช้ LocalStorage แทน' };
+    }
+  };
 
   // =========================================================================
   // 1. AUTH & ROLE-BASED ACCESS CONTROL (RBAC) CONTROLLER
@@ -133,7 +226,7 @@
   // 3. PARENT CONTROLLER (SELF RECORD + REVERSE QR CONSENT + GRANULAR DATA)
   // =========================================================================
   const parent = {
-    addSelfRecord(payload) {
+    async addSelfRecord(payload) {
       if (!auth.hasRole('parent')) {
         return { ok: false, message: 'ต้องเข้าสู่ระบบในฐานะผู้ปกครองก่อนบันทึกข้อมูล' };
       }
@@ -161,14 +254,27 @@
       };
 
       state.records.push(newRecord);
-
-      // Automatically include newly recorded item in active consent list for convenience
       if (!state.consent.allowedRecordIds.includes(newRecord.id)) {
         state.consent.allowedRecordIds.push(newRecord.id);
       }
 
       commit();
-      return { ok: true, record: newRecord };
+
+      if (DB.isConfigured()) {
+        try {
+          await DB.upsertVaccinationRecord(state.child.id, newRecord);
+          await DB.upsertParentConsent(state.child.id, state.consent);
+          state.dbStatus = { mode: 'supabase', lastSyncAt: formatNowShort(), lastError: null };
+          commit();
+          return { ok: true, synced: true, record: newRecord };
+        } catch (err) {
+          state.dbStatus = { mode: 'error', lastSyncAt: state.dbStatus.lastSyncAt, lastError: err.message };
+          commit();
+          return { ok: true, synced: false, dbError: err.message, record: newRecord };
+        }
+      }
+
+      return { ok: true, synced: false, record: newRecord };
     },
 
     scanSchoolQr(rawCode) {
@@ -196,7 +302,7 @@
       commit();
     },
 
-    saveGranularConsent(consentInput) {
+    async saveGranularConsent(consentInput) {
       if (!auth.hasRole('parent')) {
         return { ok: false, message: 'ต้องเข้าสู่ระบบในฐานะผู้ปกครองก่อนกำหนดสิทธิ์การเปิดเผยข้อมูล' };
       }
@@ -239,16 +345,41 @@
 
       state.pendingScannedRequest = null;
       commit();
-      return { ok: true, consent: state.consent };
+
+      if (DB.isConfigured()) {
+        try {
+          await DB.upsertParentConsent(state.child.id, state.consent);
+          state.dbStatus = { mode: 'supabase', lastSyncAt: formatNowShort(), lastError: null };
+          commit();
+          return { ok: true, synced: true, consent: state.consent };
+        } catch (err) {
+          state.dbStatus = { mode: 'error', lastSyncAt: state.dbStatus.lastSyncAt, lastError: err.message };
+          commit();
+          return { ok: true, synced: false, dbError: err.message, consent: state.consent };
+        }
+      }
+
+      return { ok: true, synced: false, consent: state.consent };
     },
 
-    revokeConsent() {
+    async revokeConsent() {
       if (!auth.hasRole('parent')) {
         return { ok: false, message: 'ต้องเข้าสู่ระบบในฐานะผู้ปกครอง' };
       }
       state.consent.isGranted = false;
       state.consent.allowedRecordIds = [];
       commit();
+
+      if (DB.isConfigured()) {
+        try {
+          await DB.upsertParentConsent(state.child.id, state.consent);
+          state.dbStatus = { mode: 'supabase', lastSyncAt: formatNowShort(), lastError: null };
+          commit();
+        } catch (err) {
+          state.dbStatus = { mode: 'error', lastSyncAt: state.dbStatus.lastSyncAt, lastError: err.message };
+          commit();
+        }
+      }
       return { ok: true };
     }
   };
@@ -257,7 +388,7 @@
   // 4. HOSPITAL CONTROLLER (VERIFY PARENT RECORDS & ADD HOSPITAL RECORDS)
   // =========================================================================
   const hospital = {
-    verifyRecord(recordId) {
+    async verifyRecord(recordId) {
       if (!auth.hasRole('hospital')) {
         return { ok: false, message: 'เฉพาะบัญชีแพทย์/โรงพยาบาลเท่านั้นที่กด Verify รับรองข้อมูลได้' };
       }
@@ -275,10 +406,24 @@
       }
 
       commit();
-      return { ok: true, record: target };
+
+      if (DB.isConfigured()) {
+        try {
+          await DB.upsertVaccinationRecord(state.child.id, target);
+          state.dbStatus = { mode: 'supabase', lastSyncAt: formatNowShort(), lastError: null };
+          commit();
+          return { ok: true, synced: true, record: target };
+        } catch (err) {
+          state.dbStatus = { mode: 'error', lastSyncAt: state.dbStatus.lastSyncAt, lastError: err.message };
+          commit();
+          return { ok: true, synced: false, dbError: err.message, record: target };
+        }
+      }
+
+      return { ok: true, synced: false, record: target };
     },
 
-    addHospitalRecord(payload) {
+    async addHospitalRecord(payload) {
       if (!auth.hasRole('hospital')) {
         return { ok: false, message: 'เฉพาะบัญชีแพทย์/โรงพยาบาลเท่านั้นที่บันทึกการฉีดวัคซีนฝั่งโรงพยาบาลได้' };
       }
@@ -311,7 +456,22 @@
       }
 
       commit();
-      return { ok: true, record: newRecord };
+
+      if (DB.isConfigured()) {
+        try {
+          await DB.upsertVaccinationRecord(state.child.id, newRecord);
+          await DB.upsertParentConsent(state.child.id, state.consent);
+          state.dbStatus = { mode: 'supabase', lastSyncAt: formatNowShort(), lastError: null };
+          commit();
+          return { ok: true, synced: true, record: newRecord };
+        } catch (err) {
+          state.dbStatus = { mode: 'error', lastSyncAt: state.dbStatus.lastSyncAt, lastError: err.message };
+          commit();
+          return { ok: true, synced: false, dbError: err.message, record: newRecord };
+        }
+      }
+
+      return { ok: true, synced: false, record: newRecord };
     }
   };
 
@@ -319,7 +479,7 @@
   // 5. SCHOOL CONTROLLER (GENERATE REQUEST QR & READ GRANULAR DISCLOSED DATA)
   // =========================================================================
   const school = {
-    createRequestQr(payload) {
+    async createRequestQr(payload) {
       if (!auth.hasRole('school')) {
         return { ok: false, message: 'เฉพาะบัญชีโรงเรียนเท่านั้นที่สร้าง QR คำขอได้' };
       }
@@ -344,7 +504,21 @@
       state.schoolRequests[requestCode] = reqObj;
       state.activeSchoolRequestCode = requestCode;
       commit();
-      return { ok: true, request: reqObj };
+
+      if (DB.isConfigured()) {
+        try {
+          await DB.upsertSchoolRequest(reqObj);
+          state.dbStatus = { mode: 'supabase', lastSyncAt: formatNowShort(), lastError: null };
+          commit();
+          return { ok: true, synced: true, request: reqObj };
+        } catch (err) {
+          state.dbStatus = { mode: 'error', lastSyncAt: state.dbStatus.lastSyncAt, lastError: err.message };
+          commit();
+          return { ok: true, synced: false, dbError: err.message, request: reqObj };
+        }
+      }
+
+      return { ok: true, synced: false, request: reqObj };
     },
 
     selectActiveRequest(requestCode) {
@@ -426,13 +600,21 @@
   };
 
   function resetAllDemoData() {
+    const prevDbStatus = state.dbStatus;
     state = Store.resetState();
+    state.dbStatus = prevDbStatus;
     commit();
+  }
+
+  // Initial background pull if Supabase is already configured
+  if (DB.isConfigured()) {
+    database.pullNow().catch(() => {});
   }
 
   global.VacciPassController = {
     getSnapshot,
     subscribe,
+    database,
     auth,
     schedule,
     parent,
