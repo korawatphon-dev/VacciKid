@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VacciPass Kids — ระบบบันทึกและติดตามวัคซีนเด็ก</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    body {
+      font-family: 'Prompt', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .qr-pattern {
+      background-image:
+        linear-gradient(45deg, #0f172a 25%, transparent 25%),
+        linear-gradient(-45deg, #0f172a 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #0f172a 75%),
+        linear-gradient(-45deg, transparent 75%, #0f172a 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    }
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+      body {
+        background: #ffffff;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Top Navbar -->
+  <header id="top-navbar" class="bg-white border-b border-slate-200 sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <!-- Brand Logo: Minimal Syringe + Verification Badge -->
+      <div class="flex items-center gap-3">
+        <div class="relative w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center shadow-sm">
+          <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m18 2 4 4" />
+            <path d="m17 3 3 3" />
+            <path d="m14.5 5.5 4 4" />
+            <path d="m13 7 5 5-7.5 7.5-5-5L13 7Z" />
+            <path d="m8 17-4.5 4.5" />
+          </svg>
+          <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-400 text-slate-950 flex items-center justify-center ring-2 ring-white">
+            <svg class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 6 9 17l-5-5" />
+            </svg>
+          </span>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-slate-900 text-base tracking-tight">VacciPass Kids</span>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200">
+              Verified &amp; PDPA Ready
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 hidden md:block">
+            ระบบบันทึกและตรวจสอบวัคซีนเด็ก • โรงพยาบาล – ผู้ปกครอง – โรงเรียน
+          </p>
+        </div>
+      </div>
+
+      <!-- Active Session & Actions -->
+      <div id="session-controls" class="flex items-center gap-2 sm:gap-3"></div>
+    </div>
+  </header>
+
+  <!-- Toast Banner -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 max-w-md w-full px-4 pointer-events-none no-print"></div>
+
+  <!-- Main Content -->
+  <main id="app-root" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6"></main>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500 no-print">
+    VacciPass Kids Prototype • แยกโครงสร้างเป็น <code class="text-slate-700">index.html</code>, <code class="text-slate-700">js/store.js</code> และ <code class="text-slate-700">js/controller.js</code> พร้อมใช้งานบน GitHub / Vercel
+  </footer>
+
+  <!-- Load Store & Controller -->
+  <script src="js/store.js"></script>
+  <script src="js/controller.js"></script>
+
+  <!-- UI Renderer -->
+  <script>
+    (function () {
+      const Store = window.VacciPassStore;
+      const Controller = window.VacciPassController;
+
+      let toastTimer = null;
+      function showToast(message, type = 'success') {
+        const el = document.getElementById('toast-container');
+        if (!el) return;
+        const styles =
+          type === 'error'
+            ? 'bg-rose-600 text-white border-rose-700'
+            : type === 'warning'
+            ? 'bg-amber-500 text-slate-950 border-amber-600'
+            : 'bg-slate-900 text-white border-slate-800';
+
+        el.innerHTML = `
+          <div class="pointer-events-auto rounded-xl border px-4 py-3 shadow-lg text-sm font-medium flex items-center justify-between gap-3 ${styles}">
+            <span>${escapeHtml(message)}</span>
+            <button onclick="document.getElementById('toast-container').innerHTML=''" class="opacity-75 hover:opacity-100 text-xs">✕</button>
+          </div>
+        `;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.innerHTML = '';
+        }, 3600);
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderStatusBadge(status) {
+        if (status === 'VERIFIED_HOSPITAL') {
+          return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 border border-emerald-200">✅ บันทึกโดยโรงพยาบาล (Verified)</span>`;
+        }
+        if (status === 'VERIFIED_RETROACTIVE') {
+          return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-teal-100 text-teal-800 border border-teal-200">🩺 แพทย์รับรองย้อนหลังแล้ว</span>`;
+        }
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">⚠️ ผู้ปกครองบันทึกเอง (รอแพทย์ Verify)</span>`;
+      }
+
+      function renderEvidencePreview(imageKey) {
+        const img = Store.SAMPLE_IMAGES[imageKey] || Store.SAMPLE_IMAGES.pinkBook;
+        const isSticker = imageKey === 'lotSticker';
+        return `
+          <div class="rounded-xl border ${
+            isSticker ? 'border-indigo-200 bg-indigo-50/60' : 'border-pink-200 bg-pink-50/70'
+          } p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded ${
+                isSticker ? 'bg-indigo-600 text-white' : 'bg-pink-600 text-white'
+              }">${escapeHtml(img.badge)}</span>
+              <span class="text-xs text-slate-500">หลักฐานประกอบการบันทึก</span>
+            </div>
+            <p class="text-sm font-semibold text-slate-900">${escapeHtml(img.label)}</p>
+            <p class="text-xs text-slate-700 mt-1">${escapeHtml(img.vaccineText)}</p>
+            <p class="text-xs font-mono text-slate-900 mt-1 bg-white/80 rounded px-2 py-1 border border-slate-200/80">${escapeHtml(
+              img.lotText
+            )}</p>
+            <p class="text-xs text-slate-600 mt-1.5">${escapeHtml(img.clinicText)}</p>
+          </div>
+        `;
+      }
+
+      function renderNavbar(state) {
+        const container = document.getElementById('session-controls');
+        if (!state.session.isAuthenticated) {
+          container.innerHTML = `
+            <span class="text-xs text-slate-500 bg-slate-100 px-3 py-1.5 rounded-lg">
+              ยังไม่ได้เข้าสู่ระบบ
+            </span>
+          `;
+          return;
+        }
+
+        const roleBadgeMap = {
+          parent: 'bg-sky-100 text-sky-800 border-sky-200',
+          hospital: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+          school: 'bg-violet-100 text-violet-800 border-violet-200'
+        };
+
+        container.innerHTML = `
+          <div class="hidden sm:flex flex-col items-end mr-1">
+            <span class="text-xs font-semibold text-slate-800">${escapeHtml(state.session.userName)}</span>
+            <span class="text-[11px] text-slate-500">${escapeHtml(state.session.userMeta)}</span>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-xs font-medium border ${
+            roleBadgeMap[state.session.role] || 'bg-slate-100 text-slate-700'
+          }">${escapeHtml(Store.DEMO_ACCOUNTS[state.session.role].roleLabel)}</span>
+          <button
+            id="btn-reset-demo"
+            title="รีเซ็ตข้อมูลจำลองเริ่มต้น"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 border border-slate-200 transition"
+          >
+            รีเซ็ตข้อมูล
+          </button>
+          <button
+            id="btn-logout"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition"
+          >
+            ออกจากระบบ
+          </button>
+        `;
+
+        document.getElementById('btn-logout').addEventListener('click', () => {
+          Controller.auth.logout();
+          showToast('ออกจากระบบเรียบร้อยแล้ว');
+        });
+
+        document.getElementById('btn-reset-demo').addEventListener('click', () => {
+          Controller.resetAllDemoData();
+          showToast('รีเซ็ตข้อมูลจำลองกลับเป็นค่าเริ่มต้นแล้ว');
+        });
+      }
+
+      function renderLoginScreen() {
+        const root = document.getElementById('app-root');
+        root.innerHTML = `
+          <div class="max-w-4xl mx-auto py-4">
+            <div class="text-center mb-8">
+              <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-teal-600 text-white shadow-md mb-3 relative">
+                <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m18 2 4 4" />
+                  <path d="m17 3 3 3" />
+                  <path d="m14.5 5.5 4 4" />
+                  <path d="m13 7 5 5-7.5 7.5-5-5L13 7Z" />
+                  <path d="m8 17-4.5 4.5" />
+                </svg>
+                <span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-400 text-slate-950 flex items-center justify-center ring-2 ring-slate-50">
+                  <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                </span>
+              </div>
+              <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">เข้าสู่ระบบ VacciPass Kids</h1>
+              <p class="text-slate-600 text-sm mt-1">
+                เลือกบทบาทเพื่อเข้าใช้งานตามสิทธิ์ (Role-Based Access Control) หรือกด Quick Demo Login เพื่อทดสอบทันที
+              </p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <!-- Login Form -->
+              <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+                <h2 class="text-base font-semibold text-slate-900 mb-4">1. เลือกบทบาทและเข้าสู่ระบบ</h2>
+                <form id="login-form" class="space-y-4">
+                  <div>
+                    <label class="block text-xs font-medium text-slate-700 mb-1.5">บทบาทผู้ใช้งาน (Role)</label>
+                    <select id="login-role" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                      <option value="parent">ผู้ปกครอง (Parent Portal)</option>
+                      <option value="hospital">แพทย์ / โรงพยาบาล (Hospital Portal)</option>
+                      <option value="school">โรงเรียน (School Portal)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label class="block text-xs font-medium text-slate-700 mb-1.5">เบอร์โทรศัพท์ / เลขที่ใบประกอบวิชาชีพ / อีเมลโรงเรียน</label>
+                    <input id="login-id" type="text" value="089-123-4567" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" />
+                  </div>
+
+                  <div>
+                    <label class="block text-xs font-medium text-slate-700 mb-1.5">รหัสผ่าน (Demo)</label>
+                    <input id="login-password" type="password" value="demo123" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" />
+                  </div>
+
+                  <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm shadow-sm transition">
+                    เข้าสู่ระบบ
+                  </button>
+                </form>
+              </div>
+
+              <!-- Quick Demo Login Cards -->
+              <div class="lg:col-span-5 space-y-3">
+                <h2 class="text-base font-semibold text-slate-900">2. ทดสอบด่วน 1 คลิก (Quick Demo)</h2>
+
+                <div class="bg-white rounded-2xl border border-sky-200 p-4 shadow-sm">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-sky-800 bg-sky-100 px-2.5 py-0.5 rounded-full">ผู้ปกครอง</span>
+                    <button data-demo-role="parent" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition">
+                      เข้าใช้งาน
+                    </button>
+                  </div>
+                  <p class="text-xs text-slate-600 mt-2">
+                    ดูวัคซีนที่ขาดตามช่วงอายุ บันทึกจากสมุดชมพู (รูป/Lot/แพทย์) และสแกน QR ของโรงเรียนเพื่อเลือกข้อมูลที่อนุญาต
+                  </p>
+                </div>
+
+                <div class="bg-white rounded-2xl border border-emerald-200 p-4 shadow-sm">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">แพทย์ / โรงพยาบาล</span>
+                    <button data-demo-role="hospital" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+                      เข้าใช้งาน
+                    </button>
+                  </div>
+                  <p class="text-xs text-slate-600 mt-2">
+                    ตรวจสอบหลักฐานที่ผู้ปกครองบันทึก กดประทับตรา <strong>Verify</strong> และบันทึกการฉีดวัคซีนฝั่งโรงพยาบาล
+                  </p>
+                </div>
+
+                <div class="bg-white rounded-2xl border border-violet-200 p-4 shadow-sm">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-violet-800 bg-violet-100 px-2.5 py-0.5 rounded-full">โรงเรียน</span>
+                    <button data-demo-role="school" class="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold transition">
+                      เข้าใช้งาน
+                    </button>
+                  </div>
+                  <p class="text-xs text-slate-600 mt-2">
+                    สร้าง QR คำขอจากโรงเรียน และดูเฉพาะข้อมูลที่ผู้ปกครองสแกน QR อนุญาตไว้ตามหลัก PDPA
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+
+        const roleSelect = document.getElementById('login-role');
+        const idInput = document.getElementById('login-id');
+        const passInput = document.getElementById('login-password');
+
+        roleSelect.addEventListener('change', () => {
+          const acc = Store.DEMO_ACCOUNTS[roleSelect.value];
+          if (acc) {
+            idInput.value = acc.idLabel;
+            passInput.value = acc.passwordHint;
+          }
+        });
+
+        document.getElementById('login-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const res = Controller.auth.login(roleSelect.value, idInput.value);
+          if (res.ok) {
+            showToast(`ยินดีต้อนรับ ${res.userName}`);
+          } else {
+            showToast(res.message, 'error');
+          }
+        });
+
+        document.querySelectorAll('[data-demo-role]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const role = btn.getAttribute('data-demo-role');
+            const res = Controller.auth.quickDemoLogin(role);
+            if (res.ok) {
+              showToast(`เข้าสู่ระบบในฐานะ ${Store.DEMO_ACCOUNTS[role].roleLabel}`);
+            }
+          });
+        });
+      }
+
+      function renderParentPortal(state) {
+        const root = document.getElementById('app-root');
+        const summary = Controller.schedule.getSummary(6);
+        const pendingScan = state.pendingScannedRequest;
+        const consent = state.consent;
+
+        const missingHtml =
+          summary.missingMandatory.length === 0
+            ? `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
+                 ฉีดวัคซีนภาคบังคับครบตามช่วงอายุ 6 เดือนแล้ว
+               </div>`
+            : summary.missingMandatory
+                .map(
+                  (item) => `
+                  <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200">
+                    <div>
+                      <p class="text-xs font-semibold text-rose-900">${escapeHtml(item.name)}</p>
+                      <p class="text-[11px] text-rose-700">เกณฑ์ช่วงอายุ: ${escapeHtml(item.ageGroup)}</p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-600 text-white shrink-0">
+                      ยังไม่ได้รับ
+                    </span>
+                  </div>
+                `
+                )
+                .join('');
+
+        const scheduleRowsHtml = state.scheduleMaster
+          .map((item) => {
+            const st = Controller.schedule.getStatusByCode(item.code);
+            let statusPill = '';
+            if (st.completed && st.verified) {
+              statusPill = `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-100 text-emerald-800">✅ ฉีดแล้ว (Verified)</span>`;
+            } else if (st.completed) {
+              statusPill = `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800">⚠️ บันทึกเอง (รอ Verify)</span>`;
+            } else if (item.dueMonths <= 6 && item.mandatory) {
+              statusPill = `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-100 text-rose-800">❌ ยังไม่ได้ฉีด</span>`;
+            } else {
+              statusPill = `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">📅 ถึงกำหนดตามวัย</span>`;
+            }
+
+            return `
+              <tr class="border-b border-slate-100 hover:bg-slate-50/70">
+                <td class="py-2.5 pr-3 text-xs font-medium text-slate-600 whitespace-nowrap">${escapeHtml(item.ageGroup)}</td>
+                <td class="py-2.5 px-3 text-xs font-medium text-slate-900">
+                  ${escapeHtml(item.name)}
+                  ${
+                    !item.mandatory
+                      ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">วัคซีนเสริม</span>'
+                      : ''
+                  }
+                </td>
+                <td class="py-2.5 pl-3 text-right whitespace-nowrap">${statusPill}</td>
+              </tr>
+            `;
+          })
+          .join('');
+
+        const recordsHtml = state.records
+          .slice()
+          .reverse()
+          .map((rec) => {
+            const img = Store.SAMPLE_IMAGES[rec.imageKey] || Store.SAMPLE_IMAGES.pinkBook;
+            return `
+              <div class="border border-slate-200 rounded-xl p-4 bg-white">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p class="text-sm font-semibold text-slate-900">${escapeHtml(rec.vaccineName)}</p>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                      วันที่ฉีด: <strong>${escapeHtml(rec.administeredDate)}</strong> • Lot No: <code class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">${escapeHtml(
+                        rec.lotNumber
+                      )}</code>
+                    </p>
+                  </div>
+                  ${renderStatusBadge(rec.status)}
+                </div>
+                <div class="mt-2.5 text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+                  <span>สถานพยาบาล/แพทย์: <strong>${escapeHtml(rec.doctorName)}</strong> (${escapeHtml(rec.hospitalName)})</span>
+                  <span>หลักฐาน: <strong>${escapeHtml(img.label)}</strong></span>
+                </div>
+                ${
+                  rec.verifiedBy
+                    ? `<p class="mt-1.5 text-[11px] text-emerald-700 font-medium">รับรองโดย: ${escapeHtml(
+                        rec.verifiedBy
+                      )} เมื่อ ${escapeHtml(rec.verifiedAt)}</p>`
+                    : ''
+                }
+              </div>
+            `;
+          })
+          .join('');
+
+        const granularEditorHtml = pendingScan
+          ? `
+            <div class="rounded-xl border-2 border-teal-500 bg-teal-50/40 p-4 space-y-4">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <span class="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-teal-600 text-white">สแกน QR สำเร็จ</span>
+                  <h4 class="text-sm font-bold text-slate-900 mt-1">${escapeHtml(pendingScan.schoolName)} (${escapeHtml(
+                    pendingScan.requestCode
+                  )})</h4>
+                  <p class="text-xs text-slate-600">${escapeHtml(pendingScan.purpose)}</p>
+                </div>
+                <button id="btn-cancel-scan" class="text-xs text-slate-500 hover:text-slate-800">ยกเลิก</button>
+              </div>
+
+              <form id="granular-consent-form" class="space-y-3 text-xs">
+                <div>
+                  <label class="block font-semibold text-slate-800 mb-1">ระยะเวลาที่อนุญาตให้โรงเรียนเข้าถึง</label>
+                  <select id="consent-duration" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2">
+                    <option value="24 ชั่วโมง|2026-12-04 12:00">24 ชั่วโมง (หมดอายุ 2026-12-04 12:00)</option>
+                    <option value="7 วัน|2026-12-10 12:00">7 วัน (หมดอายุ 2026-12-10 12:00)</option>
+                    <option value="1 ภาคการศึกษา|2027-04-30 23:59">1 ภาคการศึกษา (หมดอายุ 2027-04-30)</option>
+                  </select>
+                </div>
+
+                <div class="bg-white rounded-lg border border-slate-200 p-3 space-y-2">
+                  <p class="font-semibold text-slate-800">เลือกข้อมูลโปรไฟล์เด็กที่ให้โรงเรียนเห็น</p>
+                  <label class="flex items-center gap-2"><input type="checkbox" id="pf-fullname" checked /> ชื่อ-นามสกุลเด็ก</label>
+                  <label class="flex items-center gap-2"><input type="checkbox" id="pf-agetext" checked /> ช่วงอายุปัจจุบัน (6 เดือน 15 วัน)</label>
+                  <label class="flex items-center gap-2"><input type="checkbox" id="pf-dob" /> วันเดือนปีเกิด (DOB)</label>
+                  <label class="flex items-center gap-2"><input type="checkbox" id="pf-blood" checked /> หมู่เลือด</label>
+                  <label class="flex items-center gap-2"><input type="checkbox" id="pf-allergies" checked /> ประวัติแพ้ยา / แพ้อาหาร</label>
+                  <label class="flex items-center gap-2"><input type="checkbox" id="pf-missing" checked /> สรุปวัคซีนที่ยังขาดตามเกณฑ์</label>
+                </div>
+
+                <div class="bg-white rounded-lg border border-slate-200 p-3 space-y-2">
+                  <p class="font-semibold text-slate-800">เลือกรายละเอียดในรายการวัคซีน</p>
+                  <label class="flex items-center gap-2"><input type="checkbox" id="vo-lot" checked /> แสดงเลข Lot Number</label>
+                  <label class="flex items-center gap-2"><input type="checkbox" id="vo-doctor" /> แสดงชื่อแพทย์และสถานพยาบาล</label>
+                  <label class="flex items-center gap-2"><input type="checkbox" id="vo-badge" checked /> แสดงป้ายสถานะ Verified</label>
+                </div>
+
+                <div class="bg-white rounded-lg border border-slate-200 p-3 space-y-1.5 max-h-44 overflow-y-auto">
+                  <p class="font-semibold text-slate-800 mb-1">เลือกรายการวัคซีนรายเข็มที่จะเปิดเผย</p>
+                  ${state.records
+                    .map(
+                      (r) => `
+                      <label class="flex items-center justify-between gap-2 py-1 border-b border-slate-50 last:border-0">
+                        <span class="flex items-center gap-2">
+                          <input type="checkbox" name="allowed_rec" value="${escapeHtml(r.id)}" ${
+                            consent.allowedRecordIds.includes(r.id) ? 'checked' : ''
+                          } />
+                          <span>${escapeHtml(r.vaccineName)} <span class="text-slate-400">(${escapeHtml(
+                            r.administeredDate
+                          )})</span></span>
+                        </span>
+                      </label>
+                    `
+                    )
+                    .join('')}
+                </div>
+
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold transition">
+                  ยืนยันอนุญาตและส่งสิทธิ์ให้โรงเรียน
+                </button>
+              </form>
+            </div>
+          `
+          : `
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+              <p class="text-xs font-semibold text-slate-800">สแกน QR Code จากฝั่งโรงเรียนเพื่ออนุญาตเปิดเผยข้อมูล</p>
+              <div class="flex gap-2">
+                <input id="scan-qr-input" type="text" value="${escapeHtml(
+                  state.activeSchoolRequestCode
+                )}" placeholder="เช่น REQ-SCH-2026-409" class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono" />
+                <button id="btn-scan-school-qr" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0">
+                  สแกน QR โรงเรียน
+                </button>
+              </div>
+              <div class="flex flex-wrap gap-1.5 text-[11px]">
+                <span class="text-slate-500">รหัสทดสอบ:</span>
+                ${Object.keys(state.schoolRequests)
+                  .map(
+                    (code) =>
+                      `<button type="button" data-quick-scan="${escapeHtml(
+                        code
+                      )}" class="px-2 py-0.5 rounded bg-white border border-slate-300 hover:bg-slate-100 font-mono">${escapeHtml(
+                        code
+                      )}</button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `;
+
+        root.innerHTML = `
+          <!-- Child Summary Banner -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2">
+                <h1 class="text-xl font-bold text-slate-900">${escapeHtml(state.child.fullName)}</h1>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-sky-100 text-sky-800">${escapeHtml(
+                  state.child.ageText
+                )}</span>
+              </div>
+              <p class="text-xs text-slate-600 mt-1">
+                วันเกิด: ${escapeHtml(state.child.dob)} • หมู่เลือด: <strong>${escapeHtml(
+                  state.child.bloodType
+                )}</strong> • ${escapeHtml(state.child.allergies)}
+              </p>
+            </div>
+            <div class="w-full md:w-64">
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <span class="text-slate-700">ความครบถ้วนตามช่วงอายุ (6 ด.)</span>
+                <span class="text-teal-700">${summary.completionPercent}% (${summary.completedMandatoryCount}/${
+                  summary.totalDueMandatory
+                })</span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                <div class="h-full bg-teal-600 rounded-full transition-all" style="width: ${
+                  summary.completionPercent
+                }%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Left Column: Missing Vaccines & Self-Record Form -->
+            <div class="lg:col-span-7 space-y-6">
+              <!-- Missing Vaccines -->
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <h2 class="text-base font-bold text-slate-900 mb-3">วัคซีนที่ยังไม่ได้รับตามช่วงอายุ</h2>
+                <div class="space-y-2.5">${missingHtml}</div>
+              </div>
+
+              <!-- Self Record Form -->
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <h2 class="text-base font-bold text-slate-900 mb-1">บันทึกวัคซีนจากผู้ปกครอง (สมุดชมพู)</h2>
+                <p class="text-xs text-slate-500 mb-4">
+                  ระบุรูปถ่ายหลักฐาน เลข Lot Number และข้อมูลแพทย์ เพื่อให้แพทย์ในระบบกด Verify รับรองย้อนหลัง
+                </p>
+                <form id="self-record-form" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                  <div class="sm:col-span-2">
+                    <label class="block font-medium text-slate-700 mb-1">รายการวัคซีน</label>
+                    <select id="sr-code" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                      ${state.scheduleMaster
+                        .map(
+                          (m) =>
+                            `<option value="${escapeHtml(m.code)}">[${escapeHtml(m.ageGroup)}] ${escapeHtml(
+                              m.name
+                            )}</option>`
+                        )
+                        .join('')}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label class="block font-medium text-slate-700 mb-1">วันที่รับวัคซีน</label>
+                    <input id="sr-date" type="date" value="2026-11-25" class="w-full rounded-xl border border-slate-300 px-3 py-2" required />
+                  </div>
+
+                  <div>
+                    <label class="block font-medium text-slate-700 mb-1">เลข Lot Number</label>
+                    <input id="sr-lot" type="text" value="LOT-2026-778B" placeholder="เช่น LOT-DTP26-101" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" required />
+                  </div>
+
+                  <div>
+                    <label class="block font-medium text-slate-700 mb-1">ชื่อแพทย์ผู้ฉีด / ผู้บันทึก</label>
+                    <input id="sr-doctor" type="text" value="พญ. ปวีณา ใจดี" class="w-full rounded-xl border border-slate-300 px-3 py-2" required />
+                  </div>
+
+                  <div>
+                    <label class="block font-medium text-slate-700 mb-1">สถานพยาบาล / คลินิก</label>
+                    <input id="sr-hospital" type="text" value="คลินิกหมอเด็กเฉพาะทาง" class="w-full rounded-xl border border-slate-300 px-3 py-2" required />
+                  </div>
+
+                  <div class="sm:col-span-2">
+                    <label class="block font-medium text-slate-700 mb-1">เลือกรูปหลักฐาน (สมุดสีชมพู / สติกเกอร์ Lot)</label>
+                    <select id="sr-image" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                      <option value="pinkBook">หน้าสมุดบันทึกสุขภาพแม่และเด็ก (สมุดสีชมพู)</option>
+                      <option value="lotSticker">รูปถ่ายสติกเกอร์ข้างขวดวัคซีน (Lot &amp; Expiry)</option>
+                    </select>
+                  </div>
+
+                  <div class="sm:col-span-2">
+                    <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold transition">
+                      + บันทึกข้อมูลวัคซีน (ส่งรอแพทย์ Verify)
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- Age-Based Schedule Table -->
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <h2 class="text-base font-bold text-slate-900 mb-3">ตารางวัคซีนตามช่วงอายุ</h2>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse">
+                    <thead>
+                      <tr class="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                        <th class="pb-2 pr-3">ช่วงอายุ</th>
+                        <th class="pb-2 px-3">รายการวัคซีน</th>
+                        <th class="pb-2 pl-3 text-right">สถานะ</th>
+                      </tr>
+                    </thead>
+                    <tbody>${scheduleRowsHtml}</tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Column: Reverse QR Consent & Recorded History -->
+            <div class="lg:col-span-5 space-y-6">
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div class="flex items-center justify-between">
+                  <h2 class="text-base font-bold text-slate-900">เชื่อมข้อมูลกับโรงเรียน (QR Consent)</h2>
+                  ${
+                    consent.isGranted
+                      ? '<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">อนุญาตแล้ว</span>'
+                      : '<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">ยังไม่อนุญาต</span>'
+                  }
+                </div>
+
+                ${granularEditorHtml}
+
+                ${
+                  consent.isGranted
+                    ? `
+                    <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-xs space-y-1.5">
+                      <p class="font-semibold text-emerald-900">สิทธิ์ที่เปิดเผยอยู่ปัจจุบัน</p>
+                      <p class="text-emerald-800">โรงเรียน: <strong>${escapeHtml(consent.schoolName)}</strong> (${escapeHtml(
+                        consent.requestCode
+                      )})</p>
+                      <p class="text-emerald-800">ระยะเวลา: <strong>${escapeHtml(
+                        consent.durationLabel
+                      )}</strong> • วัคซีนที่เปิดเผย: <strong>${consent.allowedRecordIds.length}</strong> รายการ</p>
+                      <button id="btn-revoke-consent" class="mt-2 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold">
+                        เพิกถอนสิทธิ์การเข้าถึง
+                      </button>
+                    </div>
+                  `
+                    : ''
+                }
+              </div>
+
+              <!-- Recorded History -->
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <h2 class="text-base font-bold text-slate-900 mb-3">ประวัติวัคซีนที่บันทึกแล้ว (${state.records.length})</h2>
+                <div class="space-y-3">${recordsHtml}</div>
+              </div>
+            </div>
+          </div>
+        `;
+
+        // Bind Self Record Form
+        document.getElementById('self-record-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const res = Controller.parent.addSelfRecord({
+            code: document.getElementById('sr-code').value,
+            administeredDate: document.getElementById('sr-date').value,
+            lotNumber: document.getElementById('sr-lot').value,
+            doctorName: document.getElementById('sr-doctor').value,
+            hospitalName: document.getElementById('sr-hospital').value,
+            imageKey: document.getElementById('sr-image').value
+          });
+          if (res.ok) {
+            showToast(`บันทึก "${res.record.vaccineName}" เรียบร้อยแล้ว (รอแพทย์ Verify)`);
+          } else {
+            showToast(res.message, 'error');
+          }
+        });
+
+        // Bind Scan School QR
+        const scanBtn = document.getElementById('btn-scan-school-qr');
+        if (scanBtn) {
+          scanBtn.addEventListener('click', () => {
+            const codeVal = document.getElementById('scan-qr-input').value;
+            const res = Controller.parent.scanSchoolQr(codeVal);
+            if (!res.ok) {
+              showToast(res.message, 'error');
+            } else {
+              showToast(`สแกน QR ของ ${res.request.schoolName} สำเร็จ กรุณาเลือกสิทธิ์ข้อมูล`);
+            }
+          });
+        }
+
+        document.querySelectorAll('[data-quick-scan]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const code = btn.getAttribute('data-quick-scan');
+            const res = Controller.parent.scanSchoolQr(code);
+            if (res.ok) {
+              showToast(`สแกนรหัส ${code} สำเร็จ`);
+            }
+          });
+        });
+
+        const cancelScanBtn = document.getElementById('btn-cancel-scan');
+        if (cancelScanBtn) {
+          cancelScanBtn.addEventListener('click', () => {
+            Controller.parent.cancelScannedRequest();
+          });
+        }
+
+        const consentForm = document.getElementById('granular-consent-form');
+        if (consentForm) {
+          consentForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const durParts = document.getElementById('consent-duration').value.split('|');
+            const checkedIds = Array.from(document.querySelectorAll('input[name="allowed_rec"]:checked')).map(
+              (cb) => cb.value
+            );
+
+            const res = Controller.parent.saveGranularConsent({
+              requestCode: pendingScan.requestCode,
+              durationLabel: durParts[0],
+              expiresAt: durParts[1],
+              profileFields: {
+                fullName: document.getElementById('pf-fullname').checked,
+                ageText: document.getElementById('pf-agetext').checked,
+                dob: document.getElementById('pf-dob').checked,
+                bloodType: document.getElementById('pf-blood').checked,
+                allergies: document.getElementById('pf-allergies').checked,
+                missingSummary: document.getElementById('pf-missing').checked
+              },
+              vaccineOptions: {
+                includeLotNumber: document.getElementById('vo-lot').checked,
+                includeDoctorInfo: document.getElementById('vo-doctor').checked,
+                includeVerificationBadge: document.getElementById('vo-badge').checked
+              },
+              allowedRecordIds: checkedIds
+            });
+
+            if (res.ok) {
+              showToast('บันทึกสิทธิ์การเปิดเผยข้อมูลให้โรงเรียนเรียบร้อยแล้ว');
+            } else {
+              showToast(res.message, 'error');
+            }
+          });
+        }
+
+        const revokeBtn = document.getElementById('btn-revoke-consent');
+        if (revokeBtn) {
+          revokeBtn.addEventListener('click', () => {
+            Controller.parent.revokeConsent();
+            showToast('เพิกถอนสิทธิ์การเข้าถึงของโรงเรียนแล้ว', 'warning');
+          });
+        }
+      }
+
+      function renderHospitalPortal(state) {
+        const root = document.getElementById('app-root');
+        const pendingRecords = state.records.filter((r) => r.status === 'SELF_REPORTED');
+        const verifiedRecords = state.records.filter((r) => r.status !== 'SELF_REPORTED');
+
+        const pendingHtml =
+          pendingRecords.length === 0
+            ? `<div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                 ไม่มีรายการที่ผู้ปกครองบันทึกเองรอการตรวจสอบในขณะนี้
+               </div>`
+            : pendingRecords
+                .map(
+                  (rec) => `
+                  <div class="rounded-2xl border border-amber-300 bg-white p-4 shadow-sm space-y-3">
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">รอ Verify</span>
+                        <h3 class="text-sm font-bold text-slate-900 mt-1">${escapeHtml(rec.vaccineName)}</h3>
+                        <p class="text-xs text-slate-600">
+                          วันที่ฉีด: <strong>${escapeHtml(rec.administeredDate)}</strong> • Lot No: <code class="bg-slate-100 px-1.5 py-0.5 rounded">${escapeHtml(
+                            rec.lotNumber
+                          )}</code>
+                        </p>
+                        <p class="text-xs text-slate-600 mt-0.5">
+                          แพทย์/สถานพยาบาลที่ระบุ: <strong>${escapeHtml(rec.doctorName)}</strong> (${escapeHtml(
+                            rec.hospitalName
+                          )})
+                        </p>
+                      </div>
+                      <button data-verify-id="${escapeHtml(
+                        rec.id
+                      )}" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition">
+                        ✓ Verify รับรองข้อมูล
+                      </button>
+                    </div>
+                    ${renderEvidencePreview(rec.imageKey)}
+                  </div>
+                `
+                )
+                .join('');
+
+        const verifiedListHtml = verifiedRecords
+          .slice()
+          .reverse()
+          .map(
+            (rec) => `
+            <div class="border border-slate-200 rounded-xl p-3.5 bg-white flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p class="text-xs font-bold text-slate-900">${escapeHtml(rec.vaccineName)}</p>
+                <p class="text-[11px] text-slate-500">
+                  วันที่ ${escapeHtml(rec.administeredDate)} • Lot: <code>${escapeHtml(rec.lotNumber)}</code> • แพทย์: ${escapeHtml(
+                    rec.doctorName
+                  )}
+                </p>
+              </div>
+              ${renderStatusBadge(rec.status)}
+            </div>
+          `
+          )
+          .join('');
+
+        root.innerHTML = `
+          <div class="mb-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 class="text-xl font-bold text-slate-900">มุมมองแพทย์และโรงพยาบาล (Hospital Portal)</h1>
+              <p class="text-xs text-slate-600 mt-0.5">
+                ผู้ป่วย: <strong>${escapeHtml(state.child.fullName)}</strong> (${escapeHtml(state.child.ageText)}) • ผู้ปฏิบัติงาน: <strong>${escapeHtml(
+                  state.session.userName
+                )}</strong>
+              </p>
+            </div>
+            <span class="px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+              รอ Verify: ${pendingRecords.length} รายการ
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Left: Pending Verification Queue -->
+            <div class="lg:col-span-7 space-y-4">
+              <h2 class="text-base font-bold text-slate-900">ตรวจสอบและกด Verify ข้อมูลจากผู้ปกครอง</h2>
+              ${pendingHtml}
+            </div>
+
+            <!-- Right: Record New Hospital Vaccination + Verified History -->
+            <div class="lg:col-span-5 space-y-6">
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <h2 class="text-base font-bold text-slate-900 mb-3">บันทึกการฉีดวัคซีนโดยโรงพยาบาล (Verified)</h2>
+                <form id="hospital-record-form" class="space-y-3 text-xs">
+                  <div>
+                    <label class="block font-medium text-slate-700 mb-1">รายการวัคซีน</label>
+                    <select id="hr-code" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white">
+                      ${state.scheduleMaster
+                        .map(
+                          (m) =>
+                            `<option value="${escapeHtml(m.code)}">[${escapeHtml(m.ageGroup)}] ${escapeHtml(
+                              m.name
+                            )}</option>`
+                        )
+                        .join('')}
+                    </select>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <label class="block font-medium text-slate-700 mb-1">วันที่ฉีด</label>
+                      <input id="hr-date" type="date" value="2026-12-03" class="w-full rounded-xl border border-slate-300 px-3 py-2" required />
+                    </div>
+                    <div>
+                      <label class="block font-medium text-slate-700 mb-1">Lot Number</label>
+                      <input id="hr-lot" type="text" value="LOT-DTP26-990" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" required />
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <label class="block font-medium text-slate-700 mb-1">ชื่อแพทย์ผู้บันทึก</label>
+                      <input id="hr-doctor" type="text" value="${escapeHtml(
+                        state.session.userName
+                      )}" class="w-full rounded-xl border border-slate-300 px-3 py-2" required />
+                    </div>
+                    <div>
+                      <label class="block font-medium text-slate-700 mb-1">เลขที่ใบประกอบฯ</label>
+                      <input id="hr-license" type="text" value="${escapeHtml(
+                        state.session.idLabel
+                      )}" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" required />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block font-medium text-slate-700 mb-1">โรงพยาบาล</label>
+                    <input id="hr-hospital" type="text" value="รพ.จุฬาลงกรณ์ สภากาชาดไทย" class="w-full rounded-xl border border-slate-300 px-3 py-2" required />
+                  </div>
+
+                  <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition">
+                    + บันทึกและรับรองวัคซีน (Verified)
+                  </button>
+                </form>
+              </div>
+
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <h2 class="text-base font-bold text-slate-900 mb-3">ประวัติที่รับรองแล้ว (${verifiedRecords.length})</h2>
+                <div class="space-y-2.5">${verifiedListHtml}</div>
+              </div>
+            </div>
+          </div>
+        `;
+
+        document.querySelectorAll('[data-verify-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const recId = btn.getAttribute('data-verify-id');
+            const res = Controller.hospital.verifyRecord(recId);
+            if (res.ok) {
+              showToast(`รับรองข้อมูล "${res.record.vaccineName}" เรียบร้อยแล้ว`);
+            } else {
+              showToast(res.message, 'error');
+            }
+          });
+        });
+
+        document.getElementById('hospital-record-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const res = Controller.hospital.addHospitalRecord({
+            code: document.getElementById('hr-code').value,
+            administeredDate: document.getElementById('hr-date').value,
+            lotNumber: document.getElementById('hr-lot').value,
+            doctorName: document.getElementById('hr-doctor').value,
+            licenseNo: document.getElementById('hr-license').value,
+            hospitalName: document.getElementById('hr-hospital').value
+          });
+          if (res.ok) {
+            showToast(`บันทึกวัคซีน "${res.record.vaccineName}" โดยโรงพยาบาลเรียบร้อยแล้ว`);
+          } else {
+            showToast(res.message, 'error');
+          }
+        });
+      }
+
+      function renderSchoolPortal(state) {
+        const root = document.getElementById('app-root');
+        const activeReq =
+          state.schoolRequests[state.activeSchoolRequestCode] ||
+          Object.values(state.schoolRequests)[0];
+        const disclosed = Controller.school.getDisclosedView();
+
+        const reqListHtml = Object.values(state.schoolRequests)
+          .map((req) => {
+            const isSelected = activeReq && req.requestCode === activeReq.requestCode;
+            return `
+              <button type="button" data-select-req="${escapeHtml(req.requestCode)}" class="w-full text-left p-3 rounded-xl border transition ${
+                isSelected
+                  ? 'border-violet-500 bg-violet-50/70'
+                  : 'border-slate-200 bg-white hover:bg-slate-50'
+              }">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold font-mono text-violet-900">${escapeHtml(req.requestCode)}</span>
+                  <span class="text-[11px] text-slate-500">${escapeHtml(req.createdAt)}</span>
+                </div>
+                <p class="text-xs font-medium text-slate-800 mt-1">${escapeHtml(req.schoolName)}</p>
+                <p class="text-[11px] text-slate-600 truncate">${escapeHtml(req.purpose)}</p>
+              </button>
+            `;
+          })
+          .join('');
+
+        let disclosedCardHtml = '';
+        if (!disclosed.isGranted) {
+          disclosedCardHtml = `
+            <div class="rounded-2xl border border-amber-300 bg-amber-50 p-6 text-center space-y-2">
+              <p class="text-sm font-bold text-amber-950">ผู้ปกครองยังไม่ได้อนุญาตหรือเพิกถอนสิทธิ์การเปิดเผยข้อมูล</p>
+              <p class="text-xs text-amber-800">
+                ให้ผู้ปกครองเข้าสู่ระบบฝั่งผู้ปกครองและสแกนรหัสคำขอ QR ของโรงเรียนเพื่อเลือกข้อมูลที่อนุญาต
+              </p>
+            </div>
+          `;
+        } else {
+          const p = disclosed.profile;
+          const profileItems = [];
+          if (p.fullName) profileItems.push(`<p class="text-sm font-bold text-slate-900">${escapeHtml(p.fullName)}</p>`);
+          if (p.ageText) profileItems.push(`<span class="px-2.5 py-0.5 rounded-full text-xs bg-sky-100 text-sky-800">${escapeHtml(p.ageText)}</span>`);
+          if (p.dob) profileItems.push(`<span class="px-2.5 py-0.5 rounded-full text-xs bg-slate-100 text-slate-700">เกิด: ${escapeHtml(p.dob)}</span>`);
+          if (p.bloodType) profileItems.push(`<span class="px-2.5 py-0.5 rounded-full text-xs bg-rose-100 text-rose-800">หมู่เลือด: ${escapeHtml(p.bloodType)}</span>`);
+          if (p.allergies) profileItems.push(`<span class="px-2.5 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800">${escapeHtml(p.allergies)}</span>`);
+
+          const missingBlock = p.missingMandatory
+            ? `
+              <div class="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs">
+                <p class="font-semibold text-rose-900">สรุปวัคซีนที่ยังขาดตามเกณฑ์อายุ (ความครบถ้วน ${p.completionPercent}%):</p>
+                ${
+                  p.missingMandatory.length === 0
+                    ? '<p class="text-emerald-700 mt-1">ครบถ้วนตามเกณฑ์</p>'
+                    : `<ul class="list-disc list-inside text-rose-800 mt-1">${p.missingMandatory
+                        .map((m) => `<li>${escapeHtml(m.name)} (${escapeHtml(m.ageGroup)})</li>`)
+                        .join('')}</ul>`
+                }
+              </div>
+            `
+            : `<p class="mt-3 text-[11px] text-slate-400 italic">* ผู้ปกครองไม่ได้เปิดเผยข้อมูลสรุปวัคซีนที่ขาด</p>`;
+
+          const vacRows =
+            disclosed.vaccines.length === 0
+              ? `<p class="text-xs text-slate-500 py-3">ผู้ปกครองไม่ได้เลือกรายการวัคซีนใดให้แสดงแก่โรงเรียน</p>`
+              : disclosed.vaccines
+                  .map(
+                    (v) => `
+                    <div class="border border-slate-200 rounded-xl p-3 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div>
+                        <p class="font-semibold text-slate-900">${escapeHtml(v.vaccineName)}</p>
+                        <p class="text-slate-600 mt-0.5">
+                          วันที่ฉีด: <strong>${escapeHtml(v.administeredDate)}</strong>
+                          ${
+                            v.lotNumber !== undefined
+                              ? ` • Lot: <code class="bg-white px-1.5 py-0.5 rounded border">${escapeHtml(
+                                  v.lotNumber
+                                )}</code>`
+                              : ''
+                          }
+                          ${
+                            v.doctorName !== undefined
+                              ? ` • แพทย์/รพ.: <strong>${escapeHtml(v.doctorName)}</strong> (${escapeHtml(
+                                  v.hospitalName
+                                )})`
+                              : ''
+                          }
+                        </p>
+                      </div>
+                      ${
+                        v.isVerified !== undefined
+                          ? v.isVerified
+                            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">✅ Verified</span>'
+                            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">⚠️ บันทึกเอง</span>'
+                          : ''
+                      }
+                    </div>
+                  `
+                  )
+                  .join('');
+
+          disclosedCardHtml = `
+            <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                    ได้รับอนุญาตจากผู้ปกครอง (Granular PDPA)
+                  </span>
+                  <h3 class="text-base font-bold text-slate-900 mt-1">ข้อมูลที่เปิดเผยต่อ ${escapeHtml(
+                    disclosed.schoolName
+                  )}</h3>
+                  <p class="text-[11px] text-slate-500">
+                    รหัสอ้างอิง: <code class="font-mono">${escapeHtml(
+                      disclosed.requestCode
+                    )}</code> • ระยะเวลา: <strong>${escapeHtml(disclosed.durationLabel)}</strong> (ถึง ${escapeHtml(
+                      disclosed.expiresAt
+                    )})
+                  </p>
+                </div>
+                <button onclick="window.print()" class="no-print px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">
+                  พิมพ์รายงาน
+                </button>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">${profileItems.join('')}</div>
+              ${missingBlock}
+
+              <div>
+                <h4 class="text-xs font-bold text-slate-800 mb-2">รายการวัคซีนที่ผู้ปกครองอนุญาต (${disclosed.vaccines.length})</h4>
+                <div class="space-y-2">${vacRows}</div>
+              </div>
+            </div>
+          `;
+        }
+
+        root.innerHTML = `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Left: School QR Request Generator -->
+            <div class="lg:col-span-5 space-y-6 no-print">
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <h1 class="text-lg font-bold text-slate-900">สร้าง QR คำขอของโรงเรียน</h1>
+                <p class="text-xs text-slate-600">
+                  โรงเรียนสร้าง QR คำขอเพื่อให้ผู้ปกครองสแกนและเลือกรายละเอียดข้อมูลที่จะอนุญาตให้เห็น
+                </p>
+
+                <form id="school-qr-form" class="space-y-3 text-xs">
+                  <div>
+                    <label class="block font-medium text-slate-700 mb-1">ชื่อโรงเรียน</label>
+                    <input id="sq-name" type="text" value="โรงเรียนสาธิตพัฒนา" class="w-full rounded-xl border border-slate-300 px-3 py-2" required />
+                  </div>
+                  <div>
+                    <label class="block font-medium text-slate-700 mb-1">วัตถุประสงค์การขอตรวจข้อมูล</label>
+                    <input id="sq-purpose" type="text" value="ตรวจคัดกรองสุขภาพและประวัติวัคซีนก่อนเข้าเรียน" class="w-full rounded-xl border border-slate-300 px-3 py-2" required />
+                  </div>
+                  <div class="flex flex-wrap gap-4 pt-1">
+                    <label class="flex items-center gap-1.5"><input type="checkbox" id="sq-lot" checked /> ขอข้อมูล Lot Number</label>
+                    <label class="flex items-center gap-1.5"><input type="checkbox" id="sq-doctor" /> ขอข้อมูลแพทย์/รพ.</label>
+                  </div>
+                  <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-semibold transition">
+                    + สร้าง QR คำขอใหม่
+                  </button>
+                </form>
+
+                ${
+                  activeReq
+                    ? `
+                    <div class="rounded-xl border border-violet-200 bg-violet-50/50 p-4 flex flex-col items-center text-center space-y-2">
+                      <div class="w-28 h-28 rounded-xl border-4 border-slate-900 qr-pattern bg-white"></div>
+                      <p class="text-xs font-bold font-mono text-slate-900">${escapeHtml(activeReq.requestCode)}</p>
+                      <p class="text-[11px] text-slate-600">${escapeHtml(activeReq.schoolName)} • ${escapeHtml(
+                        activeReq.purpose
+                      )}</p>
+                    </div>
+                  `
+                    : ''
+                }
+              </div>
+
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2.5">
+                <h2 class="text-sm font-bold text-slate-900">รายการ QR คำขอที่สร้างไว้</h2>
+                <div class="space-y-2">${reqListHtml}</div>
+              </div>
+            </div>
+
+            <!-- Right: Disclosed Child Health & Vaccine View -->
+            <div class="lg:col-span-7">
+              ${disclosedCardHtml}
+            </div>
+          </div>
+        `;
+
+        document.getElementById('school-qr-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const res = Controller.school.createRequestQr({
+            schoolName: document.getElementById('sq-name').value,
+            purpose: document.getElementById('sq-purpose').value,
+            includeLot: document.getElementById('sq-lot').checked,
+            includeDoctor: document.getElementById('sq-doctor').checked
+          });
+          if (res.ok) {
+            showToast(`สร้าง QR คำขอรหัส ${res.request.requestCode} เรียบร้อยแล้ว`);
+          } else {
+            showToast(res.message, 'error');
+          }
+        });
+
+        document.querySelectorAll('[data-select-req]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const code = btn.getAttribute('data-select-req');
+            Controller.school.selectActiveRequest(code);
+          });
+        });
+      }
+
+      function renderApp(state) {
+        renderNavbar(state);
+        if (!state.session.isAuthenticated) {
+          renderLoginScreen();
+          return;
+        }
+        if (state.session.role === 'parent') {
+          renderParentPortal(state);
+        } else if (state.session.role === 'hospital') {
+          renderHospitalPortal(state);
+        } else if (state.session.role === 'school') {
+          renderSchoolPortal(state);
+        } else {
+          renderLoginScreen();
+        }
+      }
+
+      Controller.subscribe(renderApp);
+      renderApp(Controller.getSnapshot());
+    })();
+  </script>
+</body>
+</html>
