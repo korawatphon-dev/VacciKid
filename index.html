@@ -59,8 +59,8 @@
         <div>
           <div class="flex items-center gap-2">
             <span class="font-bold text-slate-900 text-base tracking-tight">VacciPass Kids</span>
-            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200">
-              Verified &amp; PDPA Ready
+            <span id="db-status-pill" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+              LocalStorage
             </span>
           </div>
           <p class="text-xs text-slate-500 hidden md:block">
@@ -74,6 +74,49 @@
     </div>
   </header>
 
+  <!-- Database Settings Modal -->
+  <div id="db-modal" class="fixed inset-0 z-50 hidden bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-lg font-bold text-slate-900">ตั้งค่าฐานข้อมูลจริง (Supabase PostgreSQL)</h3>
+          <p class="text-xs text-slate-600 mt-0.5">
+            รันสคริปต์ใน <code class="bg-slate-100 px-1 rounded">supabase/schema.sql</code> แล้วนำ Project URL และ Anon Key มาใส่เพื่อแชร์ข้อมูลจริงข้ามเครื่อง/ข้ามบทบาท
+          </p>
+        </div>
+        <button id="btn-close-db-modal" class="text-slate-400 hover:text-slate-700 text-sm">✕</button>
+      </div>
+
+      <form id="db-config-form" class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Supabase Project URL</label>
+          <input id="db-url-input" type="url" placeholder="https://xxxx.supabase.co" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Supabase Anon Key (Public)</label>
+          <input id="db-key-input" type="password" placeholder="eyJhbGciOi..." class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Child ID</label>
+          <input id="db-child-input" type="text" value="CHILD-001" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <button type="button" id="btn-db-disconnect" class="px-3 py-2 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold">
+            ใช้ LocalStorage อย่างเดียว
+          </button>
+          <div class="flex gap-2">
+            <button type="button" id="btn-db-pull" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 font-semibold text-slate-700">
+              ดึงข้อมูลล่าสุด
+            </button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold">
+              บันทึกและเชื่อมต่อ DB
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Toast Banner -->
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 max-w-md w-full px-4 pointer-events-none no-print"></div>
 
@@ -82,10 +125,11 @@
 
   <!-- Footer -->
   <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500 no-print">
-    VacciPass Kids Prototype • แยกโครงสร้างเป็น <code class="text-slate-700">index.html</code>, <code class="text-slate-700">js/store.js</code> และ <code class="text-slate-700">js/controller.js</code> พร้อมใช้งานบน GitHub / Vercel
+    VacciPass Kids • รองรับการบันทึกจริงผ่าน Supabase PostgreSQL (<code class="text-slate-700">supabase/schema.sql</code> + <code class="text-slate-700">js/db.js</code>) พร้อม Fallback เป็น LocalStorage
   </footer>
 
-  <!-- Load Store & Controller -->
+  <!-- Load DB, Store & Controller -->
+  <script src="js/db.js"></script>
   <script src="js/store.js"></script>
   <script src="js/controller.js"></script>
 
@@ -115,7 +159,7 @@
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => {
           el.innerHTML = '';
-        }, 3600);
+        }, 3800);
       }
 
       function escapeHtml(str) {
@@ -124,6 +168,25 @@
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;');
+      }
+
+      function renderDbPill(state) {
+        const pill = document.getElementById('db-status-pill');
+        if (!pill) return;
+        const st = state.dbStatus || { mode: 'local' };
+        if (st.mode === 'supabase') {
+          pill.className =
+            'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200';
+          pill.textContent = st.lastSyncAt ? `Supabase DB • ซิงก์ ${st.lastSyncAt}` : 'Supabase DB Connected';
+        } else if (st.mode === 'error') {
+          pill.className =
+            'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200';
+          pill.textContent = 'DB Error (ใช้ Local)';
+        } else {
+          pill.className =
+            'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200';
+          pill.textContent = 'LocalStorage Mode';
+        }
       }
 
       function renderStatusBadge(status) {
@@ -160,13 +223,26 @@
       }
 
       function renderNavbar(state) {
+        renderDbPill(state);
         const container = document.getElementById('session-controls');
+
+        const dbButtonHtml = `
+          <button
+            id="btn-open-db-modal"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition"
+          >
+            ตั้งค่า DB
+          </button>
+        `;
+
         if (!state.session.isAuthenticated) {
           container.innerHTML = `
+            ${dbButtonHtml}
             <span class="text-xs text-slate-500 bg-slate-100 px-3 py-1.5 rounded-lg">
               ยังไม่ได้เข้าสู่ระบบ
             </span>
           `;
+          bindDbModalEvents();
           return;
         }
 
@@ -177,6 +253,7 @@
         };
 
         container.innerHTML = `
+          ${dbButtonHtml}
           <div class="hidden sm:flex flex-col items-end mr-1">
             <span class="text-xs font-semibold text-slate-800">${escapeHtml(state.session.userName)}</span>
             <span class="text-[11px] text-slate-500">${escapeHtml(state.session.userMeta)}</span>
@@ -189,7 +266,7 @@
             title="รีเซ็ตข้อมูลจำลองเริ่มต้น"
             class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 border border-slate-200 transition"
           >
-            รีเซ็ตข้อมูล
+            รีเซ็ต
           </button>
           <button
             id="btn-logout"
@@ -199,6 +276,8 @@
           </button>
         `;
 
+        bindDbModalEvents();
+
         document.getElementById('btn-logout').addEventListener('click', () => {
           Controller.auth.logout();
           showToast('ออกจากระบบเรียบร้อยแล้ว');
@@ -206,7 +285,51 @@
 
         document.getElementById('btn-reset-demo').addEventListener('click', () => {
           Controller.resetAllDemoData();
-          showToast('รีเซ็ตข้อมูลจำลองกลับเป็นค่าเริ่มต้นแล้ว');
+          showToast('รีเซ็ตข้อมูลจำลองเรียบร้อยแล้ว');
+        });
+      }
+
+      let dbModalBound = false;
+      function bindDbModalEvents() {
+        const modal = document.getElementById('db-modal');
+        const openBtn = document.getElementById('btn-open-db-modal');
+        if (openBtn) {
+          openBtn.addEventListener('click', () => {
+            const cfg = Controller.database.getConfig();
+            document.getElementById('db-url-input').value = cfg.url || '';
+            document.getElementById('db-key-input').value = cfg.anonKey || '';
+            document.getElementById('db-child-input').value = cfg.childId || 'CHILD-001';
+            modal.classList.remove('hidden');
+          });
+        }
+
+        if (dbModalBound) return;
+        dbModalBound = true;
+
+        document.getElementById('btn-close-db-modal').addEventListener('click', () => {
+          modal.classList.add('hidden');
+        });
+
+        document.getElementById('db-config-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const res = await Controller.database.connectAndSync({
+            url: document.getElementById('db-url-input').value,
+            anonKey: document.getElementById('db-key-input').value,
+            childId: document.getElementById('db-child-input').value
+          });
+          modal.classList.add('hidden');
+          showToast(res.message, res.ok ? 'success' : 'error');
+        });
+
+        document.getElementById('btn-db-pull').addEventListener('click', async () => {
+          const res = await Controller.database.pullNow();
+          showToast(res.message, res.ok ? 'success' : 'warning');
+        });
+
+        document.getElementById('btn-db-disconnect').addEventListener('click', async () => {
+          const res = await Controller.database.disconnectToLocal();
+          modal.classList.add('hidden');
+          showToast(res.message, 'warning');
         });
       }
 
@@ -231,12 +354,11 @@
               </div>
               <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">เข้าสู่ระบบ VacciPass Kids</h1>
               <p class="text-slate-600 text-sm mt-1">
-                เลือกบทบาทเพื่อเข้าใช้งานตามสิทธิ์ (Role-Based Access Control) หรือกด Quick Demo Login เพื่อทดสอบทันที
+                เลือกบทบาทเพื่อเข้าใช้งานตามสิทธิ์ (RBAC) • รองรับการบันทึกจริงผ่าน Supabase Database
               </p>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <!-- Login Form -->
               <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
                 <h2 class="text-base font-semibold text-slate-900 mb-4">1. เลือกบทบาทและเข้าสู่ระบบ</h2>
                 <form id="login-form" class="space-y-4">
@@ -265,7 +387,6 @@
                 </form>
               </div>
 
-              <!-- Quick Demo Login Cards -->
               <div class="lg:col-span-5 space-y-3">
                 <h2 class="text-base font-semibold text-slate-900">2. ทดสอบด่วน 1 คลิก (Quick Demo)</h2>
 
@@ -277,7 +398,7 @@
                     </button>
                   </div>
                   <p class="text-xs text-slate-600 mt-2">
-                    ดูวัคซีนที่ขาดตามช่วงอายุ บันทึกจากสมุดชมพู (รูป/Lot/แพทย์) และสแกน QR ของโรงเรียนเพื่อเลือกข้อมูลที่อนุญาต
+                    ดูวัคซีนที่ขาดตามช่วงอายุ บันทึกจากสมุดชมพู และสแกน QR ของโรงเรียนเพื่อเลือกข้อมูลที่อนุญาต
                   </p>
                 </div>
 
@@ -529,7 +650,6 @@
           `;
 
         root.innerHTML = `
-          <!-- Child Summary Banner -->
           <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
               <div class="flex items-center gap-2">
@@ -560,15 +680,12 @@
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <!-- Left Column: Missing Vaccines & Self-Record Form -->
             <div class="lg:col-span-7 space-y-6">
-              <!-- Missing Vaccines -->
               <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h2 class="text-base font-bold text-slate-900 mb-3">วัคซีนที่ยังไม่ได้รับตามช่วงอายุ</h2>
                 <div class="space-y-2.5">${missingHtml}</div>
               </div>
 
-              <!-- Self Record Form -->
               <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h2 class="text-base font-bold text-slate-900 mb-1">บันทึกวัคซีนจากผู้ปกครอง (สมุดชมพู)</h2>
                 <p class="text-xs text-slate-500 mb-4">
@@ -625,7 +742,6 @@
                 </form>
               </div>
 
-              <!-- Age-Based Schedule Table -->
               <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h2 class="text-base font-bold text-slate-900 mb-3">ตารางวัคซีนตามช่วงอายุ</h2>
                 <div class="overflow-x-auto">
@@ -643,7 +759,6 @@
               </div>
             </div>
 
-            <!-- Right Column: Reverse QR Consent & Recorded History -->
             <div class="lg:col-span-5 space-y-6">
               <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
                 <div class="flex items-center justify-between">
@@ -677,7 +792,6 @@
                 }
               </div>
 
-              <!-- Recorded History -->
               <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h2 class="text-base font-bold text-slate-900 mb-3">ประวัติวัคซีนที่บันทึกแล้ว (${state.records.length})</h2>
                 <div class="space-y-3">${recordsHtml}</div>
@@ -686,10 +800,9 @@
           </div>
         `;
 
-        // Bind Self Record Form
-        document.getElementById('self-record-form').addEventListener('submit', (e) => {
+        document.getElementById('self-record-form').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const res = Controller.parent.addSelfRecord({
+          const res = await Controller.parent.addSelfRecord({
             code: document.getElementById('sr-code').value,
             administeredDate: document.getElementById('sr-date').value,
             lotNumber: document.getElementById('sr-lot').value,
@@ -698,13 +811,13 @@
             imageKey: document.getElementById('sr-image').value
           });
           if (res.ok) {
-            showToast(`บันทึก "${res.record.vaccineName}" เรียบร้อยแล้ว (รอแพทย์ Verify)`);
+            const syncMsg = res.synced ? ' (บันทึกลง Database แล้ว)' : ' (บันทึกในเครื่อง)';
+            showToast(`บันทึก "${res.record.vaccineName}"${syncMsg}`);
           } else {
             showToast(res.message, 'error');
           }
         });
 
-        // Bind Scan School QR
         const scanBtn = document.getElementById('btn-scan-school-qr');
         if (scanBtn) {
           scanBtn.addEventListener('click', () => {
@@ -737,14 +850,14 @@
 
         const consentForm = document.getElementById('granular-consent-form');
         if (consentForm) {
-          consentForm.addEventListener('submit', (e) => {
+          consentForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const durParts = document.getElementById('consent-duration').value.split('|');
             const checkedIds = Array.from(document.querySelectorAll('input[name="allowed_rec"]:checked')).map(
               (cb) => cb.value
             );
 
-            const res = Controller.parent.saveGranularConsent({
+            const res = await Controller.parent.saveGranularConsent({
               requestCode: pendingScan.requestCode,
               durationLabel: durParts[0],
               expiresAt: durParts[1],
@@ -765,7 +878,7 @@
             });
 
             if (res.ok) {
-              showToast('บันทึกสิทธิ์การเปิดเผยข้อมูลให้โรงเรียนเรียบร้อยแล้ว');
+              showToast(res.synced ? 'บันทึกสิทธิ์ลง Database แล้ว' : 'บันทึกสิทธิ์การเปิดเผยข้อมูลแล้ว');
             } else {
               showToast(res.message, 'error');
             }
@@ -774,8 +887,8 @@
 
         const revokeBtn = document.getElementById('btn-revoke-consent');
         if (revokeBtn) {
-          revokeBtn.addEventListener('click', () => {
-            Controller.parent.revokeConsent();
+          revokeBtn.addEventListener('click', async () => {
+            await Controller.parent.revokeConsent();
             showToast('เพิกถอนสิทธิ์การเข้าถึงของโรงเรียนแล้ว', 'warning');
           });
         }
@@ -858,13 +971,11 @@
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <!-- Left: Pending Verification Queue -->
             <div class="lg:col-span-7 space-y-4">
               <h2 class="text-base font-bold text-slate-900">ตรวจสอบและกด Verify ข้อมูลจากผู้ปกครอง</h2>
               ${pendingHtml}
             </div>
 
-            <!-- Right: Record New Hospital Vaccination + Verified History -->
             <div class="lg:col-span-5 space-y-6">
               <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <h2 class="text-base font-bold text-slate-900 mb-3">บันทึกการฉีดวัคซีนโดยโรงพยาบาล (Verified)</h2>
@@ -929,20 +1040,21 @@
         `;
 
         document.querySelectorAll('[data-verify-id]').forEach((btn) => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const recId = btn.getAttribute('data-verify-id');
-            const res = Controller.hospital.verifyRecord(recId);
+            const res = await Controller.hospital.verifyRecord(recId);
             if (res.ok) {
-              showToast(`รับรองข้อมูล "${res.record.vaccineName}" เรียบร้อยแล้ว`);
+              const syncMsg = res.synced ? ' (อัปเดต Database แล้ว)' : '';
+              showToast(`รับรองข้อมูล "${res.record.vaccineName}"${syncMsg}`);
             } else {
               showToast(res.message, 'error');
             }
           });
         });
 
-        document.getElementById('hospital-record-form').addEventListener('submit', (e) => {
+        document.getElementById('hospital-record-form').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const res = Controller.hospital.addHospitalRecord({
+          const res = await Controller.hospital.addHospitalRecord({
             code: document.getElementById('hr-code').value,
             administeredDate: document.getElementById('hr-date').value,
             lotNumber: document.getElementById('hr-lot').value,
@@ -951,7 +1063,8 @@
             hospitalName: document.getElementById('hr-hospital').value
           });
           if (res.ok) {
-            showToast(`บันทึกวัคซีน "${res.record.vaccineName}" โดยโรงพยาบาลเรียบร้อยแล้ว`);
+            const syncMsg = res.synced ? ' (บันทึกลง Database แล้ว)' : '';
+            showToast(`บันทึกวัคซีน "${res.record.vaccineName}" โดยโรงพยาบาล${syncMsg}`);
           } else {
             showToast(res.message, 'error');
           }
@@ -1094,7 +1207,6 @@
 
         root.innerHTML = `
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <!-- Left: School QR Request Generator -->
             <div class="lg:col-span-5 space-y-6 no-print">
               <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
                 <h1 class="text-lg font-bold text-slate-900">สร้าง QR คำขอของโรงเรียน</h1>
@@ -1141,23 +1253,23 @@
               </div>
             </div>
 
-            <!-- Right: Disclosed Child Health & Vaccine View -->
             <div class="lg:col-span-7">
               ${disclosedCardHtml}
             </div>
           </div>
         `;
 
-        document.getElementById('school-qr-form').addEventListener('submit', (e) => {
+        document.getElementById('school-qr-form').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const res = Controller.school.createRequestQr({
+          const res = await Controller.school.createRequestQr({
             schoolName: document.getElementById('sq-name').value,
             purpose: document.getElementById('sq-purpose').value,
             includeLot: document.getElementById('sq-lot').checked,
             includeDoctor: document.getElementById('sq-doctor').checked
           });
           if (res.ok) {
-            showToast(`สร้าง QR คำขอรหัส ${res.request.requestCode} เรียบร้อยแล้ว`);
+            const syncMsg = res.synced ? ' (บันทึกลง Database แล้ว)' : '';
+            showToast(`สร้าง QR คำขอรหัส ${res.request.requestCode}${syncMsg}`);
           } else {
             showToast(res.message, 'error');
           }
