@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
 
-  const STORAGE_KEY = 'vaccipass_kids_state_v1';
+  const STORAGE_KEY = 'vaccipass_kids_state_v2';
 
   const DEMO_ACCOUNTS = {
     parent: {
@@ -50,6 +50,11 @@
 
   function createInitialState() {
     return {
+      dbStatus: {
+        mode: 'local', // 'local' | 'supabase' | 'error'
+        lastSyncAt: null,
+        lastError: null
+      },
       session: {
         isAuthenticated: false,
         role: null,
